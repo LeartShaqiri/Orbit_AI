@@ -92,6 +92,10 @@ class EngineBridge(QObject):
 
         async def close_provider() -> None:
             try:
+                await self.engine.aclose()
+            except Exception:
+                pass
+            try:
                 provider = self.engine.providers._provider
                 if provider is not None:
                     await provider.aclose()

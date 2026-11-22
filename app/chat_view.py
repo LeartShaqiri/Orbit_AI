@@ -347,7 +347,7 @@ class EmptyState(QWidget):
         lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.setSpacing(6)
         lay.addStretch(1)
-        self.mascot = MascotWidget(132)
+        self.mascot = MascotWidget(112)
         lay.addWidget(self.mascot, alignment=Qt.AlignmentFlag.AlignHCenter)
         lay.addSpacing(14)
         title = QLabel("What should we work on?", objectName="Title")

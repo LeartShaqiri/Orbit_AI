@@ -1,179 +1,130 @@
-"""ORBIT's pixel-art mascot: a cloud creature with an orbital ring, drawn procedurally with state animations."""
+"""ORBIT mark: a solid core, a tilted orbital ring that passes in front of and behind it, and one satellite.
+
+Vector-drawn so it stays crisp from a 16px window icon to the large welcome mark. The satellite carries
+ORBIT's state through speed and color; the core and ring stay neutral.
+"""
 from __future__ import annotations
 
 import math
-import random
 
-from PySide6.QtCore import QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QBrush, QColor, QConicalGradient, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from app import theme
 
-W, H = 22, 16
-OUTLINE = QColor("#3A3A42")
-BASE = QColor("#DCDCE1")
-HIGHLIGHT = QColor("#F7F7F9")
-SHADOW = QColor("#A9A9B2")
-FACE = QColor("#0A0A0B")
-GLINT = QColor("#FFFFFF")
-CHEEK = QColor("#E9A08A")
-SATELLITE = QColor(theme.ACCENT)
+TILT = -22.0             # ring tilt in degrees
+RING_RX, RING_RY = 0.42, 0.135
+CORE_R = 0.19
+SAT_R = 0.048
+TRAIL = math.radians(290)  # open arc behind the satellite
+TRAIL_STEPS = 40
 
-STATE_RING = {
-    "idle": QColor("#5C5C64"), "listening": QColor(theme.TEXT_2), "thinking": QColor(theme.TEXT),
-    "working": QColor(theme.ACCENT), "success": QColor(theme.SUCCESS), "error": QColor(theme.DANGER),
-    "approval": QColor(theme.WARN),
+STATE_COLOR = {
+    "idle": theme.ACCENT, "listening": theme.ACCENT, "thinking": theme.TEXT, "working": theme.ACCENT,
+    "success": theme.SUCCESS, "error": theme.DANGER, "approval": theme.WARN,
 }
-STATE_SPEED = {"idle": 0.6, "listening": 0.9, "thinking": 3.2, "working": 2.4, "success": 1.2, "error": 0.0,
-               "approval": 0.4}
+STATE_SPEED = {"idle": 0.55, "listening": 0.8, "thinking": 2.6, "working": 1.8, "success": 1.0, "error": 0.0,
+               "approval": 0.0}
 
 
-def _cloud_mask() -> set[tuple[int, int]]:
-    circles = [(7.5, 8.5, 4.6), (12.5, 6.6, 5.2), (16.6, 9.2, 3.6), (4.6, 10.2, 3.1)]
-    mask = set()
-    for y in range(H):
-        for x in range(W):
-            cx, cy = x + 0.5, y + 0.5
-            inside = any((cx - a) ** 2 + (cy - b) ** 2 <= r * r for a, b, r in circles)
-            inside = inside or (3 <= x <= 18 and 9 <= y <= 12)
-            if inside and y <= 12:
-                mask.add((x, y))
-    return mask
-
-
-MASK = _cloud_mask()
-
-
-def _shade(x: int, y: int) -> QColor:
-    if any((x + dx, y + dy) not in MASK for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
-        return OUTLINE
-    top = min(yy for (xx, yy) in MASK if xx == x)
-    if y <= top + 1 and x < 13:
-        return HIGHLIGHT
-    if y >= 11:
-        return SHADOW
-    return BASE
-
-
-SHADES = {p: _shade(*p) for p in MASK}
-
-
-def ring_points(phase: float = 0.0) -> list[tuple[float, float, float]]:
-    pts = []
-    for i in range(44):
-        a = i / 44 * math.tau
-        x = 11 + 10.6 * math.cos(a)
-        y = 9.6 + 3.1 * math.sin(a) - 1.2 * math.cos(a) * 0.5
-        pts.append((x, y, math.sin(a)))
-    return pts
-
-
-class MascotPainter:
+class MarkPainter:
     def __init__(self) -> None:
         self.state = "idle"
+        self.phase = 0.6   # radians along the ring; ~0.6 puts the satellite front-right
         self.t = 0.0
-        self.phase = 0.0
-        self.blink = 0.0
 
-    def paint(self, p: QPainter, rect: QRectF, animate: bool = True) -> None:
-        px = max(1, int(min(rect.width() / W, rect.height() / (H + 2))))
-        ox = rect.x() + (rect.width() - W * px) / 2
-        bob = round(math.sin(self.t * 2.0) * 0.6) if animate and self.state not in ("error",) else 0
-        oy = rect.y() + (rect.height() - H * px) / 2 + bob * px
+    def paint(self, p: QPainter, rect: QRectF, background: QColor | None = None) -> None:
+        s = min(rect.width(), rect.height())
+        bg = background or QColor(theme.BG)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.save()
+        p.translate(rect.center())
 
-        def dot(x: float, y: float, c: QColor, w: int = 1, h: int = 1) -> None:
-            p.fillRect(int(ox + round(x) * px), int(oy + round(y) * px), w * px, h * px, c)
+        ring_w = max(1.1, s * 0.03)
+        gap = max(1.0, s * 0.028)
+        core_r = s * CORE_R
+        sat_pos = self._point(s, self.phase)
+        sat_hidden = math.sin(self.phase) < 0 and math.hypot(sat_pos.x(), sat_pos.y()) < core_r + gap
 
-        ring = STATE_RING.get(self.state, STATE_RING["idle"])
-        dim = QColor(ring)
-        dim.setAlpha(110)
-        pts = ring_points()
-        sat_index = int((self.phase % math.tau) / math.tau * len(pts))
-        for i, (x, y, depth) in enumerate(pts):
-            if depth < 0 and i % 2 == 0:
-                dot(x, y, dim)
-        for (x, y), c in SHADES.items():
-            dot(x, y, c)
-        self._face(dot)
-        for i, (x, y, depth) in enumerate(pts):
-            if depth >= 0 and i % 2 == 0:
-                dot(x, y, ring)
-        sx, sy, sd = pts[sat_index]
-        if sd >= 0 or (round(sx), round(sy)) not in MASK:
-            dot(sx - 0.5, sy - 0.5, SATELLITE, 2, 2)
+        # Trail: one open elliptical arc from the satellite backwards, faded with a conical gradient.
+        rx, ry = s * RING_RX, s * RING_RY
+        start_deg = math.degrees(-self.phase)          # Qt angles run counter-clockwise
+        span_deg = math.degrees(TRAIL)
+        grad = QConicalGradient(QPointF(0, 0), start_deg)
+        head, tail = QColor(theme.TEXT_2), QColor(theme.TEXT_2)
+        tail.setAlphaF(0.0)
+        grad.setColorAt(0.0, head)
+        grad.setColorAt(span_deg / 360 * 0.55, QColor(theme.TEXT_2).darker(130))
+        grad.setColorAt(span_deg / 360, tail)
+        grad.setColorAt(1.0, tail)
+        p.save()
+        p.rotate(TILT)
+        pen = QPen(QBrush(grad), ring_w, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawArc(QRectF(-rx, -ry, 2 * rx, 2 * ry), int(start_deg * 16), int(span_deg * 16))
+        p.restore()
+
+        if sat_hidden:
+            self._draw_satellite(p, sat_pos, s, bg)
+        # hairline halo separates the core from the ring passing behind it
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(bg)
+        p.drawEllipse(QPointF(0, 0), core_r + gap, core_r + gap)
+        p.setBrush(QColor(theme.TEXT))
+        p.drawEllipse(QPointF(0, 0), core_r, core_r)
+        if not sat_hidden:
+            self._draw_satellite(p, sat_pos, s, bg)
+        p.restore()
+
+    @staticmethod
+    def _xy(s: float, a: float) -> tuple[float, float]:
+        x, y = s * RING_RX * math.cos(a), s * RING_RY * math.sin(a)
+        rad = math.radians(TILT)
+        return x * math.cos(rad) - y * math.sin(rad), x * math.sin(rad) + y * math.cos(rad)
+
+    @classmethod
+    def _point(cls, s: float, a: float) -> QPointF:
+        return QPointF(*cls._xy(s, a))
+
+    def _draw_satellite(self, p: QPainter, pos: QPointF, s: float, bg: QColor) -> None:
+        color = QColor(STATE_COLOR.get(self.state, theme.ACCENT))
+        r = s * SAT_R
         if self.state == "approval":
-            for x, y in ((10, -2), (11, -3), (12, -3), (13, -2), (12, -1), (11, 0), (11, 2)):
-                dot(x, y + 1, QColor(theme.WARN))
-        if self.state == "success":
-            for x, y in ((2, 3), (19, 2), (20, 5)):
-                if int(self.t * 3 + x) % 2 == 0:
-                    dot(x, y, QColor(theme.SUCCESS))
-
-    def _face(self, dot) -> None:
-        s = self.state
-        left, right = 9, 14
-        if s == "error":
-            for ex in (left - 1, right - 1):
-                for d in range(3):
-                    dot(ex + d, 7 + d, FACE)
-                    dot(ex + 2 - d, 7 + d, FACE)
-            dot(11, 11, FACE, 2, 1)
-            return
-        if s == "success":
-            for ex in (left, right):
-                dot(ex - 1, 9, FACE)
-                dot(ex, 8, FACE)
-                dot(ex + 1, 9, FACE)
-        elif self.blink > 0:
-            dot(left, 9, FACE, 2, 1)
-            dot(right, 9, FACE, 2, 1)
-        else:
-            look = 1 if s == "thinking" else 0
-            tall = 3 if s in ("listening", "approval") else 2
-            ey = 7 if s == "thinking" else 8 - (1 if tall == 3 else 0)
-            for ex in (left, right):
-                if s == "working":
-                    dot(ex, 9, FACE, 2, 1)
-                    dot(ex, 8, FACE, 2, 1)
-                else:
-                    dot(ex + look, ey, FACE, 2, tall)
-                    dot(ex + look, ey, GLINT)
-        dot(8, 10, CHEEK)
-        dot(16, 10, CHEEK)
-        if s in ("success", "idle", "listening"):
-            dot(10, 10, FACE)
-            dot(11, 11, FACE, 2, 1)
-            dot(13, 10, FACE)
-        elif s == "approval":
-            dot(11, 11, FACE, 2, 1)
-        else:
-            dot(11, 11, FACE, 2, 1)
+            r *= 1.0 + 0.18 * (0.5 + 0.5 * math.sin(self.t * 5))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(bg)
+        p.drawEllipse(pos, r + max(1.0, s * 0.022), r + max(1.0, s * 0.022))
+        p.setBrush(color)
+        p.drawEllipse(pos, r, r)
 
 
 class MascotWidget(QWidget):
-    def __init__(self, size: int = 120, parent: QWidget | None = None) -> None:
+    """Animated ORBIT mark. API kept from the earlier mascot: set_state(), state."""
+
+    def __init__(self, size: int = 120, parent: QWidget | None = None, background: str | None = None) -> None:
         super().__init__(parent)
-        self._painter = MascotPainter()
-        self._hint = size
+        self._mark = MarkPainter()
+        self._size = size
+        self._bg = QColor(background) if background else None
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self.setFixedSize(size, int(size * (H + 2) / W))
+        self.setFixedSize(size, size)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
-        self._timer.start(60)
-        self._next_blink = random.uniform(2.5, 5)
+        self._timer.start(33)
         self._revert: QTimer | None = None
-        self.setAccessibleName("ORBIT mascot")
+        self.setAccessibleName("ORBIT")
 
     def sizeHint(self) -> QSize:
-        return QSize(self._hint, int(self._hint * (H + 2) / W))
+        return QSize(self._size, self._size)
 
     @property
     def state(self) -> str:
-        return self._painter.state
+        return self._mark.state
 
     def set_state(self, state: str, revert_after_ms: int | None = None) -> None:
-        self._painter.state = state
+        self._mark.state = state
         self.setToolTip(f"ORBIT is {state.replace('_', ' ')}")
         if self._revert:
             self._revert.stop()
@@ -186,34 +137,42 @@ class MascotWidget(QWidget):
         self.update()
 
     def _tick(self) -> None:
-        dt = 0.06
-        mp = self._painter
-        mp.t += dt
-        mp.phase += dt * STATE_SPEED.get(mp.state, 1.0)
-        if mp.blink > 0:
-            mp.blink -= dt
-        self._next_blink -= dt
-        if self._next_blink <= 0:
-            mp.blink = 0.15
-            self._next_blink = random.uniform(2.5, 6)
+        dt = 0.033
+        self._mark.t += dt
+        self._mark.phase = (self._mark.phase + dt * STATE_SPEED.get(self._mark.state, 0.6)) % math.tau
         self.update()
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
-        self._painter.paint(p, QRectF(self.rect()))
+        self._mark.paint(p, QRectF(self.rect()), self._bg or QColor(self._surface_color()))
         p.end()
+
+    def _surface_color(self) -> str:
+        w = self.parentWidget()
+        while w is not None:
+            if w.objectName() in ("Sidebar", "ActivityPanel"):
+                return theme.SURFACE
+            w = w.parentWidget()
+        return theme.BG
 
 
 def mascot_icon() -> QIcon:
+    """App/window icon: the mark on a rounded graphite tile so it reads on light and dark taskbars."""
     icon = QIcon()
     for size in (16, 24, 32, 48, 64, 128, 256):
-        pm = QPixmap(size, size)
-        pm.fill(Qt.GlobalColor.transparent)
-        p = QPainter(pm)
-        mp = MascotPainter()
-        mp.phase = 0.9
-        mp.paint(p, QRectF(0, 0, size, size), animate=False)
+        img = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(Qt.GlobalColor.transparent)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        tile = QColor(theme.SURFACE_2)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(tile)
+        radius = size * 0.22
+        p.drawRoundedRect(QRectF(0, 0, size, size), radius, radius)
+        mark = MarkPainter()
+        mark.phase = 0.6
+        inset = size * 0.06
+        mark.paint(p, QRectF(inset, inset, size - 2 * inset, size - 2 * inset), tile)
         p.end()
-        icon.addPixmap(pm)
+        icon.addPixmap(QPixmap.fromImage(img))
     return icon

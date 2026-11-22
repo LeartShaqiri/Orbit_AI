@@ -125,8 +125,8 @@ class LaunchAppArgs(BaseModel):
 
 class LaunchApplicationTool(Tool):
     name = "launch_application"
-    description = ("Start an application by name (e.g. 'notepad', 'code') or open an https URL in the browser. "
-                   "Requires approval. To show a folder or file, use open_path instead.")
+    description = ("Start a desktop application by name (e.g. 'notepad', 'code'). Requires approval. For websites "
+                   "use browser_open (which can then be controlled); to show a folder or file use open_path.")
     Args = LaunchAppArgs
     risk = Risk.EXECUTE
 

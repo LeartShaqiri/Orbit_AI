@@ -38,6 +38,7 @@ py -3.12 -m venv .venv
 | Execution | `run_command` (PowerShell/cmd, policy-checked), `run_python` (script or module, e.g. pytest; uses project venv), `create_virtualenv` |
 | Projects | `find_projects`, `analyze_project` (languages, frameworks, tests, structure), `set_active_project`, `get_project_context` |
 | System | `system_info` (OS, CPU, RAM, disks), `list_processes`, `launch_application` (approval) |
+| Browser | `browser_open`, `browser_read_page`, `browser_click`, `browser_type`, `browser_scroll`, `browser_press_key`, `browser_back` — controls ORBIT's own visible Chrome/Edge window (separate persistent profile in the data folder). Like/subscribe/comment/buy-style clicks and typing outside search boxes need approval; password fields are refused. |
 | Memory | `remember`, `search_memory`, `forget_memory` (approval) |
 | Planning | `update_plan` (structured plan shown in the activity panel) |
 

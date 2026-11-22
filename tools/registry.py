@@ -28,6 +28,7 @@ class ToolRegistry:
 
 def default_registry() -> ToolRegistry:
     from agent.planner import UpdatePlanTool
+    from tools.browser import BROWSER_TOOLS
     from tools.filesystem import FILESYSTEM_TOOLS
     from tools.memory_tools import MEMORY_TOOLS
     from tools.project_tools import PROJECT_TOOLS
@@ -36,5 +37,5 @@ def default_registry() -> ToolRegistry:
     from tools.terminal import RunCommandTool
 
     classes = [UpdatePlanTool, *FILESYSTEM_TOOLS, RunCommandTool, RunPythonTool, CreateVenvTool,
-               *PROJECT_TOOLS, *SYSTEM_TOOLS, *MEMORY_TOOLS]
+               *PROJECT_TOOLS, *SYSTEM_TOOLS, *BROWSER_TOOLS, *MEMORY_TOOLS]
     return ToolRegistry([cls() for cls in classes])

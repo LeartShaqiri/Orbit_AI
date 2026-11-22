@@ -38,7 +38,7 @@ class Sidebar(QWidget):
 
         brand = QHBoxLayout()
         brand.setSpacing(10)
-        self.mascot = MascotWidget(44)
+        self.mascot = MascotWidget(38)
         brand.addWidget(self.mascot, alignment=Qt.AlignmentFlag.AlignVCenter)
         word = QVBoxLayout()
         word.setSpacing(0)

@@ -22,6 +22,7 @@ from providers.provider_manager import ProviderManager
 from services.permissions import WorkspaceGuard, default_protected_paths
 from services.settings import SettingsStore
 from tools.base import PermissionRequest, ToolContext
+from tools.browser import BrowserSession
 from tools.registry import ToolRegistry, default_registry
 
 log = logging.getLogger(__name__)
@@ -49,6 +50,11 @@ class AgentEngine:
         self.system_prompt = build_system_prompt(self.registry)
         self._approvals: dict[str, asyncio.Future[ApprovalDecision]] = {}
         self.current: TaskState | None = None
+        self.browser = BrowserSession(data_dir / "browser-profile")
+
+    async def aclose(self) -> None:
+        if self.browser.active:
+            await self.browser.close()
 
     # ------------------------------------------------------------------ API
     def provider(self) -> LLMProvider:
@@ -97,7 +103,7 @@ class AgentEngine:
 
         guard = WorkspaceGuard(settings.workspace_roots, default_protected_paths(self.data_dir))
         ctx = ToolContext(settings=settings, guard=guard, memory=self.memory, state=state, data_dir=self.data_dir,
-                          emit=lambda t, d: self._emit(EventType(t), state, d))
+                          emit=lambda t, d: self._emit(EventType(t), state, d), extra={"browser": self.browser})
         executor = ToolExecutor(self.registry, self._make_approver(state), lambda t, d: self._emit(t, state, d), limits)
 
         final_text, error = "", None
@@ -160,7 +166,10 @@ class AgentEngine:
                 "label": "Analyzing your request" if state.steps == 1 else "Evaluating results",
             })
 
-            view, strip_before = trim_history(history, settings.history_char_budget, task_start)
+            budget = settings.history_char_budget
+            if settings.is_local_endpoint:
+                budget = min(budget, 36_000)  # local models run with a ~16k-token window
+            view, strip_before = trim_history(history, budget, task_start)
             response = await self._call_provider(provider, view, specs, strip_before, state, limits)
             state.input_tokens += response.usage.input_tokens
             state.output_tokens += response.usage.output_tokens
