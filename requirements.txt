@@ -1,0 +1,12 @@
+PySide6>=6.12,<7
+pydantic>=2.14,<3
+anthropic>=2.12,<3
+openai>=3.57,<4
+psutil>=7.2,<8
+keyring>=25.7,<26
+Markdown>=3.11,<4
+Pygments>=2.21,<3
+
+# tests
+pytest>=9.2
+pytest-asyncio>=1.5
