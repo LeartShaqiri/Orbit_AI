@@ -7,6 +7,10 @@ keyring>=25.7,<26
 Markdown>=3.11,<4
 Pygments>=2.21,<3
 playwright>=1.65,<2
+vosk>=0.3.45,<0.4
+kokoro-onnx>=0.4,<1
+livekit>=1.0,<2
+faster-whisper>=1.0,<2
 
 # tests
 pytest>=9.2

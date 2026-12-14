@@ -14,6 +14,7 @@ import psutil
 from pydantic import BaseModel, Field
 
 from services.permissions import PathZone
+from app.apps import find_app, launch_app
 from tools.base import Decision, PermissionRequest, Risk, Tool, ToolContext, ToolResult
 
 
@@ -140,6 +141,9 @@ class LaunchApplicationTool(Tool):
         path = Path(os.path.expandvars(t)).expanduser()
         if path.is_absolute() or os.sep in t or "/" in t:
             return "path", str(ctx.resolve(t).path)
+        app = find_app(t, fuzzy=False)
+        if app:
+            return "app", app[1]
         exe = shutil.which(t)
         if exe:
             return "exe", exe
@@ -170,11 +174,14 @@ class LaunchApplicationTool(Tool):
             tool=self.name, action=f"Open {value}", risk=self.risk, resources=[value],
             command=" ".join([value, *args.args]) if kind == "exe" else None,
             reason={"url": "Opens a website in your browser.", "path": "Opens this item with its default program.",
-                    "exe": "Starts an application."}[kind], grant_key=grant))
+                    "exe": "Starts an application.",
+                    "app": "Starts an installed application."}[kind], grant_key=grant))
 
     async def run(self, args: LaunchAppArgs, ctx: ToolContext) -> ToolResult:
         kind, value = self._kind(args, ctx)
-        if kind in ("url", "path"):
+        if kind == "app":
+            launch_app(value)
+        elif kind in ("url", "path"):
             os.startfile(value)  # type: ignore[attr-defined]  # Windows only
         else:
             subprocess.Popen([value, *args.args], close_fds=True,

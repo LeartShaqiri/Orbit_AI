@@ -56,6 +56,12 @@ class Settings(BaseModel):
     history_char_budget: int = Field(120_000, ge=20_000)
     auto_approve_workspace_edits: bool = False
 
+    pet_wander: bool = True
+    pet_follow: bool = True
+    pet_chatter: bool = True
+    pet_speak: bool = True
+    pet_wake: bool = False
+
     @field_validator("provider")
     @classmethod
     def _provider(cls, v: str) -> str:

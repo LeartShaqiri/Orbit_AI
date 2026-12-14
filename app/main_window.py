@@ -64,6 +64,9 @@ class MainWindow(QMainWindow):
         self._tool_cards: dict[str, ToolCard] = {}
         self._approvals: dict[str, ApprovalCard] = {}
         self._connection = "unknown"
+        self.keep_alive = False
+        self._echoed = False
+        self._empty = None
 
         self.setWindowTitle("ORBIT")
         self.setWindowIcon(mascot_icon())
@@ -320,6 +323,7 @@ class MainWindow(QMainWindow):
         self.input.clear()
         self._assistant = None
         self._tool_cards.clear()
+        self._echoed = True
         self.bridge.submit(self.conversation_id, text, attachments)
 
     def open_settings(self) -> None:
@@ -341,6 +345,15 @@ class MainWindow(QMainWindow):
         d = ev.data
         t = ev.type
         if t is EventType.TASK_STARTED:
+            if not self._echoed:
+                if d["conversation_id"] != self.conversation_id or self._empty is not None:
+                    self.chat.clear()
+                    self.activity.reset()
+                    self._empty = None
+                self.chat.add(UserMessage(d.get("request", "")))
+                self._assistant = None
+                self._tool_cards.clear()
+            self._echoed = False
             self.conversation_id = d["conversation_id"]
             self.refresh_conversations()
             self.activity.log("Task started", color=theme.TEXT)
@@ -428,6 +441,14 @@ class MainWindow(QMainWindow):
         self.refresh_conversations()
         self.refresh_status()
 
+    def quit_for_real(self) -> None:
+        self.keep_alive = False
+        self.close()
+
     def closeEvent(self, e) -> None:
+        if self.keep_alive:
+            e.ignore()
+            self.hide()
+            return
         self.bridge.shutdown()
         super().closeEvent(e)
